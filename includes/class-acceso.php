@@ -248,7 +248,7 @@ class NavidadTVS_Acceso {
 		}
 
 		// --- 6. Sesión ------------------------------------------------------------
-		$sesion = $this->obtener_o_crear_sesion( $participante, $nombre, $ip, $ua, $hoy );
+		$sesion = $this->obtener_o_crear_sesion( $participante, $nombre, $ip, $ua, $hoy, $es_prueba );
 
 		if ( is_wp_error( $sesion ) ) {
 			return $sesion;
@@ -430,14 +430,29 @@ class NavidadTVS_Acceso {
 	 * @param string $ip           IP del visitante.
 	 * @param string $ua           User agent.
 	 * @param string $jornada      Fecha en la que se está jugando, Y-m-d.
+	 * @param bool   $es_prueba    Si es el teléfono de pruebas.
 	 * @return array|WP_Error
 	 */
-	private function obtener_o_crear_sesion( $participante, $nombre, $ip, $ua, $jornada ) {
-		$vigente = $this->database->sesion_vigente_de( (int) $participante['id'], self::VIGENCIA_MINUTOS, $jornada );
+	private function obtener_o_crear_sesion( $participante, $nombre, $ip, $ua, $jornada, $es_prueba = false ) {
+		/*
+		 * El teléfono de pruebas no reutiliza la sesión. Reutilizarla hacía que
+		 * dos pestañas abiertas a la vez recibieran el mismo token: la primera
+		 * arrancaba la carrera y consumía la sesión, y la segunda fallaba con
+		 * "Esta sesión ya se usó". Cada entrada de pruebas tiene que poder correr
+		 * por su cuenta, así que cada una recibe su propia sesión.
+		 *
+		 * Para los participantes sí se reutiliza, a propósito: la sesión vigente
+		 * evita que refrescar la página deje filas huérfanas.
+		 */
+		if ( ! $es_prueba ) {
+			$vigente = $this->database->sesion_vigente_de( (int) $participante['id'], self::VIGENCIA_MINUTOS, $jornada );
 
-		if ( null !== $vigente ) {
-			return $vigente;
+			if ( null !== $vigente ) {
+				return $vigente;
+			}
 		}
+
+		$nonce = bin2hex( random_bytes( 32 ) );
 
 		$id = $this->database->crear_sesion(
 			array(
@@ -446,7 +461,7 @@ class NavidadTVS_Acceso {
 				'nombre_digitado'  => $nombre,
 				// uint32: es lo que consume el PRNG mulberry32 del juego.
 				'seed'             => random_int( 0, 4294967295 ),
-				'nonce'            => bin2hex( random_bytes( 32 ) ),
+				'nonce'            => $nonce,
 				'acepto_terminos'  => 1,
 				'terminos_version' => (string) $this->settings->get( 'terminos_version' ),
 				'ip'               => $ip,
@@ -462,7 +477,12 @@ class NavidadTVS_Acceso {
 			);
 		}
 
-		return $this->database->sesion_vigente_de( (int) $participante['id'], self::VIGENCIA_MINUTOS, $jornada );
+		/*
+		 * Se devuelve la sesión que se acaba de crear, buscada por su token, y
+		 * no "la más reciente del participante": con dos entradas a la vez, esa
+		 * podría ser la de la otra pestaña.
+		 */
+		return $this->database->buscar_sesion_por_nonce( $nonce );
 	}
 
 	/**
