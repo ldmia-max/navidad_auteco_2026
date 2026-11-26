@@ -199,7 +199,7 @@ export class Sonido {
     }
 
     const destino = sobrecalentado ? 35 : 55 + (velocidadPorMil * 145) / 1000;
-    const volumen = sobrecalentado ? 0.02 : 0.04 + (velocidadPorMil * 0.05) / 1000;
+    const volumen = sobrecalentado ? 0.01 : 0.03 + (velocidadPorMil * 0.04) / 1000;
 
     // Rampa corta en vez de salto: un cambio brusco de frecuencia chasquea.
     const t = this.ctx.currentTime;
